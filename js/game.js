@@ -1,114 +1,205 @@
 import { state, resetState } from './state.js';
-import { keys, initInput } from './input.js';
+import { keys, initInput, clearInput } from './input.js';
 import { ROAD_PARAMS, CANVAS_HEIGHT, CANVAS_WIDTH } from './constants.js';
-import { drawRoad } from './entities/road.js';
+import { drawRoadMarkings, projection } from './entities/road.js';
 import { drawBicycle, getBikeCollisionRect, bikeRectLowerHalf } from './entities/bicycle.js';
-import { spawnPedestrian, updatePedestrians, drawPedestrians } from './entities/pedestrian.js';
+import { drawHazards, drawWarnings, spawnHazard, updateHazards } from './entities/hazards.js';
+import { updatePedestrians, drawPedestrians } from './entities/pedestrian.js';
 import { updateBossCar, drawBossCar } from './entities/boss.js';
 import { updatePalletJacks, drawPalletJacks } from './entities/palletJack.js';
-import { drawBloodSplat } from './entities/effects.js';
+import { beginCrash } from './entities/effects.js';
+import { Landscape } from './entities/landscape.js';
+import { spritesReady } from './entities/sprites.js';
 import { checkCollision } from './utils.js';
 
-const INSTRUCTIONS_TEXT = 'Use the on-screen buttons on mobile or arrow keys on desktop.';
+const bestKey = 'boring-cycling-best';
 
 export class Game {
     constructor(canvas, callbacks = {}) {
         this.canvas = canvas;
+        this.maxBikeY = CANVAS_HEIGHT - state.bicycle.height - 10;
         this.ctx = canvas.getContext('2d');
-        this.ctx.imageSmoothingEnabled = false; // Important for pixel art
+        this.landscape = new Landscape(document.getElementById('landscape'));
+        const controls = document.querySelector('.controls');
+        new ResizeObserver(() => {
+            const ratio = Math.min(2, window.devicePixelRatio);
+            this.landscape.resize();
+            canvas.width = Math.round(canvas.clientWidth * ratio);
+            canvas.height = Math.round(canvas.clientHeight * ratio);
+            this.ctx.setTransform(canvas.width / 540, 0, 0, canvas.height / CANVAS_HEIGHT, canvas.width / 6, 0);
+            // Keep the rear tire above the touch controls, including safe-area insets.
+            const inset = controls.offsetHeight ? canvas.clientHeight - controls.offsetTop : 0;
+            const margin = 10 + inset * CANVAS_HEIGHT / canvas.clientHeight / projection;
+            this.maxBikeY = CANVAS_HEIGHT - state.bicycle.height - margin;
+            if (state.status !== 'ready') state.bicycle.y = Math.min(state.bicycle.y, this.maxBikeY);
+            this.draw();
+        }).observe(canvas.parentElement);
 
         this.lastTime = 0;
         this.callbacks = callbacks;
-        this.isGameRunning = false;
 
+        this.score = document.getElementById('avoidedCount');
+        this.speed = document.getElementById('speedValue');
+        this.meter = document.getElementById('meter');
+        this.best = document.getElementById('bestScore');
+        try {
+            this.best.textContent = (localStorage.getItem(bestKey) || '0').padStart(6, '0');
+        } catch { /* Storage is optional in private browsing. */ }
+        this.rideButton = document.getElementById('rideButton');
+        this.pauseButton = document.getElementById('pauseButton');
+        this.result = document.getElementById('rideResult');
+        this.rideButton.addEventListener('click', () => this.startOrResume());
+        this.pauseButton.addEventListener('click', () => this.pause());
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) this.pause();
+        });
+        const details = document.getElementById('details');
+        for (const button of document.querySelectorAll('[data-panel]')) {
+            button.addEventListener('click', () => {
+                this.pause();
+                for (const panel of details.querySelectorAll('.panel')) {
+                    panel.hidden = !panel.classList.contains(button.dataset.panel);
+                }
+                details.setAttribute('aria-label', button.getAttribute('aria-label'));
+                details.showModal();
+            });
+        }
+        this.showRidePrompt();
         initInput(() => {
-            if (state.status !== 'playing') {
-                this.reset();
-            }
+            if (state.status !== 'playing') this.startOrResume();
+        }, () => {
+            if (state.status === 'paused') this.startOrResume();
+            else this.pause();
         });
 
         this.loop = this.loop.bind(this);
-        requestAnimationFrame(this.loop);
+        spritesReady.then(() => this.draw()).catch(() => {
+            this.result.hidden = false;
+            this.result.textContent = 'Could not load the ride. Reload to try again.';
+        });
+    }
+
+    pause() {
+        if (state.status !== 'playing') return;
+        state.status = 'paused';
+        clearInput();
+        this.pauseButton.hidden = true;
+        this.rideButton.hidden = false;
+        this.rideButton.textContent = 'Resume ride';
+    }
+
+    startOrResume() {
+        if (state.status === 'crashing') return;
+        if (state.status !== 'paused') {
+            this.reset();
+            return;
+        }
+        state.status = 'playing';
+        this.lastTime = performance.now();
+        this.scheduleFrame();
+        this.pauseButton.hidden = false;
+        this.rideButton.hidden = true;
     }
 
     reset() {
         resetState();
-        this.isGameRunning = true;
+        state.bicycle.y = Math.min(state.bicycle.y, this.maxBikeY);
+        this.lastTime = performance.now();
+        this.scheduleFrame();
+        this.result.hidden = true;
+        this.pauseButton.hidden = false;
+        this.rideButton.hidden = true;
+        this.updateCounters();
         if (typeof this.callbacks.onGameStart === 'function') {
             this.callbacks.onGameStart();
         }
     }
 
-    triggerCrash(cause = 'generic', x = 0, y = 0) {
+    triggerCrash(cause = 'generic') {
+        if (state.status !== 'playing') return;
+        this.pauseButton.hidden = true;
+        this.updateCounters();
+        const hazard = {
+            pedestrian: 'Runner', palletJack: 'Pallet jack', car: 'Car',
+            cat: 'Cat crossing', dog: 'Dog crossing', pothole: 'Pothole', trash: 'Trash',
+        };
+        this.result.textContent = [hazard[cause] || 'Crash', 'Score ' + state.avoided, state.topSpeed + ' km/h peak'].join(' · ');
+        clearInput();
+        state.crash = beginCrash(state.bicycle);
+        state.status = 'crashing';
+        document.querySelector('nav').inert = true;
+    }
+
+    updateCrash(delta) {
+        const crash = state.crash;
+        crash.elapsed += delta;
+        const remaining = Math.max(0, 1 - crash.elapsed / crash.duration);
+        const speed = state.speedKmh * remaining ** 3;
+        this.speed.textContent = String(Math.round(speed));
+        this.meter.setAttribute('stroke-dasharray', `${speed * .75} 120`);
+        if (!crash.reduced) {
+            // Coast to a stop without spawning hazards or awarding more points.
+            const seconds = delta / 1000;
+            const travelled = speed * seconds / 3.6;
+            state.distance += travelled;
+            state.crankAngle += remaining * delta * .004;
+            updateHazards(travelled);
+            updatePedestrians(seconds * remaining, travelled);
+            updateBossCar(seconds * remaining, travelled);
+            updatePalletJacks(seconds, travelled);
+        }
+        if (remaining > 0) return;
+
+        clearInput();
         state.status = 'gameover';
-        state.message = 'CRASHED! TAP ANY BUTTON OR PRESS SPACE';
-
-        // Blood for obstacle if applicable
-        if (cause === 'pedestrian') {
-            state.crashEffects.push({ x, y });
+        document.querySelector('nav').inert = false;
+        this.result.hidden = false;
+        if (state.avoided > Number(this.best.textContent)) {
+            this.best.textContent = this.score.textContent;
+            try {
+                localStorage.setItem(bestKey, this.best.textContent);
+            } catch { /* Keep the session best when storage is disabled. */ }
         }
 
-        // Blood for cyclist
-        state.crashEffects.push({
-            x: state.bicycle.x + state.bicycle.width / 2,
-            y: state.bicycle.y + state.bicycle.height
-        });
-
-        if (this.isGameRunning) {
-            this.isGameRunning = false;
-            if (typeof this.callbacks.onGameOver === 'function') {
-                this.callbacks.onGameOver(state.avoided, state.topSpeed);
-            }
-        }
+        this.showRidePrompt();
+        this.callbacks.onGameOver?.(state.avoided, state.topSpeed);
     }
 
     update(delta) {
         const seconds = delta / 1000;
+        const travelled = seconds * state.speedKmh / 3.6;
         const direction = (keys.left ? -1 : 0) + (keys.right ? 1 : 0);
-        const moveSpeed = 320;
 
-        if (state.status === 'playing') {
-            // Move bicycle
-            const bikeMoveSpeed = 300 * seconds;
-            const bikeVerticalSpeed = 150 * seconds; // Slower vertical movement
-            if (keys.left) state.bicycle.x -= bikeMoveSpeed;
-            if (keys.right) state.bicycle.x += bikeMoveSpeed;
+        // Move bicycle
+        const bikeMoveSpeed = 300 * seconds;
+        const bikeVerticalSpeed = 150 * seconds; // Slower vertical movement
+        if (keys.left) state.bicycle.x -= bikeMoveSpeed;
+        if (keys.right) state.bicycle.x += bikeMoveSpeed;
 
-            // Vertical movement
-            if (keys.up) state.bicycle.y -= bikeVerticalSpeed;
-            if (keys.down) state.bicycle.y += bikeVerticalSpeed;
+        // Vertical movement
+        if (keys.up) state.bicycle.y -= bikeVerticalSpeed;
+        if (keys.down) state.bicycle.y += bikeVerticalSpeed;
 
-            // Clamp bicycle position
-            // Horizontal
-            const roadLeft = (CANVAS_WIDTH / 2) - (ROAD_PARAMS.bottomWidth / 2);
-            const roadRight = (CANVAS_WIDTH / 2) + (ROAD_PARAMS.bottomWidth / 2);
-            state.bicycle.x = Math.max(roadLeft - 20, Math.min(roadRight - state.bicycle.width + 20, state.bicycle.x));
+        // Clamp bicycle position
+        // Horizontal
+        const roadLeft = (CANVAS_WIDTH / 2) - (ROAD_PARAMS.bottomWidth / 2);
+        const roadRight = (CANVAS_WIDTH / 2) + (ROAD_PARAMS.bottomWidth / 2);
+        state.bicycle.x = Math.max(roadLeft - 20, Math.min(roadRight - state.bicycle.width + 20, state.bicycle.x));
 
-            // Vertical clamp
-            const minY = ROAD_PARAMS.horizon;
-            const maxY = CANVAS_HEIGHT - state.bicycle.height - 10;
-            state.bicycle.y = Math.max(minY, Math.min(maxY, state.bicycle.y));
+        // Vertical clamp
+        const minY = ROAD_PARAMS.horizon;
+        const maxY = this.maxBikeY;
+        state.bicycle.y = Math.max(minY, Math.min(maxY, state.bicycle.y));
 
-            // Sway effect
-            state.bicycle.sway = Math.sin(Date.now() / 200) * 2;
+        // Sway effect
+        state.bicycle.sway += (direction * 0.12 - state.bicycle.sway) * Math.min(1, seconds * 12);
 
-            // Update road animation only if playing
-            state.roadDashOffset = (state.roadDashOffset + seconds * 220) % 60;
-        } else {
-            state.bicycle.sway *= 0.8;
-        }
-
-        const wheelSpinSpeed = state.status === 'playing' ? 4 + state.difficulty * 1.5 : 0; // Reduced from 7.5 + diff*2
-        state.wheelRotation = (state.wheelRotation + wheelSpinSpeed * seconds * 10) % (Math.PI * 2);
-
-        if (state.status !== 'playing') {
-            return;
-        }
+        // Update road animation only if playing
+        state.distance += travelled;
+        const rpm = Math.min(110, 66 + state.speedKmh * .6);
+        state.crankAngle = (state.crankAngle + rpm * seconds * Math.PI / 30) % (2 * Math.PI);
 
         state.elapsed += delta;
-        // Slower difficulty ramp: max 1.4x after 3 minutes (180000ms) instead of 1 minute
-        const difficultyRamp = 1 + Math.min(state.elapsed / 180000, 0.4);
-        state.difficulty = difficultyRamp;
         // Display a road speed starting at 25 km/h, climbing by ~1 km/h every 5 seconds of play
         state.speedKmh = Math.min(120, Math.floor(25 + state.elapsed / 5000));
         state.topSpeed = Math.max(state.topSpeed, state.speedKmh);
@@ -116,17 +207,19 @@ export class Game {
 
         state.spawnInterval = Math.max(700, 2200 - state.elapsed / 40); // Slower spawn rate increase
         state.spawnTimer -= delta;
-        if (state.spawnTimer <= 0) {
-            const spawned = spawnPedestrian();
-            state.spawnTimer = spawned ? state.spawnInterval : state.spawnInterval * 0.4;
+        state.palletJackTimer -= delta;
+        const untilCar = state.boss.nextSpawn - state.elapsed;
+        if (state.spawnTimer <= 0 && untilCar > 3500 && !state.boss.car) {
+            spawnHazard();
+            state.spawnTimer = state.spawnInterval;
         }
-
-        const speedMultiplier = 1 + state.elapsed / 120000; // Slower speed increase
 
         const bikeRect = getBikeCollisionRect();
         const bikeLowerRect = bikeRectLowerHalf(bikeRect);
 
-        updatePedestrians(seconds, speedMultiplier);
+        updateHazards(travelled, bikeLowerRect, cause => this.triggerCrash(cause));
+        if (state.status !== 'playing') return;
+        updatePedestrians(seconds, travelled);
 
         // Check collisions for pedestrians
         for (const ped of state.pedestrians) {
@@ -138,126 +231,73 @@ export class Game {
             };
 
             if (checkCollision(pedRect, bikeLowerRect)) {
-                this.triggerCrash('pedestrian', ped.centerX, ped.footY);
-                break;
+                this.triggerCrash('pedestrian');
+                return;
             }
         }
 
-        updateBossCar(seconds, speedMultiplier, bikeLowerRect, () => this.triggerCrash('car'));
-        updatePalletJacks(seconds, speedMultiplier, bikeLowerRect, (cause, x, y) => this.triggerCrash(cause, x, y));
+        updateBossCar(seconds, travelled, bikeLowerRect, () => this.triggerCrash('car'));
+        if (state.status !== 'playing') return;
+        updatePalletJacks(seconds, travelled, bikeLowerRect, cause => this.triggerCrash(cause));
     }
 
     draw() {
-        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-
-        // Draw background (white/clear)
-        this.ctx.fillStyle = '#ffffff';
-        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-
-        drawRoad(this.ctx);
-
-        for (const effect of state.crashEffects) {
-            drawBloodSplat(this.ctx, effect.x, effect.y);
+        this.ctx.clearRect(-90, 0, 540, CANVAS_HEIGHT);
+        if (state.status !== 'ready') {
+            this.landscape.draw(state.distance);
+            drawRoadMarkings(this.ctx, state.distance);
         }
 
+        this.ctx.save();
+        this.ctx.translate(0, CANVAS_HEIGHT * (1 - projection));
+        this.ctx.scale(1, projection);
+        drawHazards(this.ctx);
         drawPedestrians(this.ctx);
         drawPalletJacks(this.ctx);
         drawBossCar(this.ctx);
         drawBicycle(this.ctx);
-        this.drawHUD();
-
-        if (state.status !== 'playing') {
-            this.drawMessage(state.message || 'TAP ANY BUTTON OR PRESS SPACE');
-        }
-    }
-
-    drawHUD() {
-        this.ctx.fillStyle = '#000000';
-        this.ctx.font = '16px "Press Start 2P", monospace';
-        this.ctx.textAlign = 'left';
-        this.ctx.textBaseline = 'top';
-        const hudText = `SCORE ${state.avoided}   SPEED ${state.speedKmh} km/h`;
-        this.ctx.fillText(hudText, 12, 8);
-
-        if (state.boss.car) {
-            this.ctx.fillStyle = '#ff0000'; // Alert color
-            this.ctx.fillText('CAR!', 12, 32);
-        }
-    }
-
-    drawMessage(text) {
-        this.ctx.save();
-        const padding = 14;
-        const boxWidth = this.canvas.width - 24; // leave small margin
-        const maxTextWidth = boxWidth - padding * 2;
-        const lineHeight = 22;
-
-        this.ctx.font = '18px "Press Start 2P", monospace';
-
-        const wrapText = (content) => {
-            if (!content) return [];
-            const lines = [];
-            const words = content.split(' ');
-            let current = '';
-            for (const word of words) {
-                const testLine = current ? `${current} ${word}` : word;
-                if (this.ctx.measureText(testLine).width <= maxTextWidth) {
-                    current = testLine;
-                } else {
-                    if (current) lines.push(current);
-                    current = word;
-                }
-            }
-            if (current) lines.push(current);
-            return lines;
-        };
-
-        const lines = wrapText(text);
-        const instructionLines = wrapText(INSTRUCTIONS_TEXT);
-        if (instructionLines.length) {
-            if (lines.length) {
-                lines.push('');
-            }
-            lines.push(...instructionLines);
-        }
-
-        const boxHeight = lines.length * lineHeight + padding * 2;
-        const boxX = (this.canvas.width - boxWidth) / 2;
-        const boxY = (this.canvas.height - boxHeight) / 2;
-
-        this.ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-        this.ctx.fillRect(boxX, boxY, boxWidth, boxHeight);
-
-        this.ctx.strokeStyle = '#000000';
-        this.ctx.lineWidth = 4;
-        this.ctx.strokeRect(boxX, boxY, boxWidth, boxHeight);
-
-        this.ctx.fillStyle = '#000000';
-        this.ctx.textAlign = 'left';
-        this.ctx.textBaseline = 'top';
-        lines.forEach((line, index) => {
-            this.ctx.fillText(line, boxX + padding, boxY + padding + index * lineHeight);
-        });
+        drawWarnings(this.ctx);
         this.ctx.restore();
+        if (state.boss.car && !state.crash) {
+            this.ctx.fillStyle = '#fff';
+            this.ctx.font = 'bold 15px monospace';
+            this.ctx.fillText('CAR!', 160, 115);
+        }
+    }
+
+    showRidePrompt() {
+        const replay = state.status === 'gameover';
+        this.rideButton.hidden = false;
+        this.rideButton.textContent = replay ? 'Ride again' : 'Start ride';
     }
 
     updateCounters() {
-        // Optional: Update DOM elements if we want to keep them, 
-        // but we are drawing to canvas now for the retro feel.
-        // We can remove the DOM counters or keep them as backup.
-        const avoidedEl = document.getElementById('avoidedCount');
-        const speedEl = document.getElementById('challengeLevel');
-        if (avoidedEl) avoidedEl.textContent = state.avoided.toString();
-        if (speedEl) speedEl.textContent = `${state.speedKmh} km/h`;
+        const score = String(state.avoided).padStart(6, '0');
+        const speed = String(state.speedKmh);
+        if (this.score.textContent !== score) this.score.textContent = score;
+        if (this.speed.textContent !== speed) {
+            this.speed.textContent = speed;
+            this.meter.setAttribute('stroke-dasharray', `${state.speedKmh * .75} 120`);
+        }
+    }
+
+    scheduleFrame() {
+        cancelAnimationFrame(this.frame);
+        this.frame = requestAnimationFrame(this.loop);
     }
 
     loop(timestamp) {
-        const delta = timestamp - this.lastTime;
+        const delta = Math.max(0, Math.min(50, timestamp - this.lastTime));
         this.lastTime = timestamp;
 
-        this.update(delta);
+        // Short simulation steps keep fast obstacles from skipping the collision zone.
+        const steps = Math.max(1, Math.ceil(delta / 12));
+        for (let i = 0; i < steps && state.status === 'playing'; i++) {
+            this.update(delta / steps);
+        }
+        if (state.status === 'crashing') this.updateCrash(delta);
         this.draw();
 
-        requestAnimationFrame(this.loop);
+        if (state.status === 'playing' || state.status === 'crashing') this.scheduleFrame();
     }
 }

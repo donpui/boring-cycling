@@ -1,114 +1,181 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  
-  <!-- Primary Meta Tags -->
-  <title>Boring Cycling - Endless Bicycle Runner Game</title>
-  <meta name="title" content="Boring Cycling - Endless Bicycle Runner Game" />
-  <meta name="description" content="An endless runner game where you control a bicycle and avoid obstacles. Play on desktop or mobile, track your scores, and compete on the leaderboard!" />
-  <meta name="keywords" content="bicycle game, endless runner, bike game, HTML5 game, canvas game, mobile game, browser game, cycling game" />
-  <meta name="author" content="Boring Cycling" />
-  <meta name="robots" content="index, follow" />
-  <meta name="language" content="English" />
-  <meta name="theme-color" content="#000000" />
-  
-  <!-- Open Graph / Facebook -->
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="Boring Cycling - Endless Bicycle Runner Game" />
-  <meta property="og:description" content="An endless runner game where you control a bicycle and avoid obstacles. Play on desktop or mobile, track your scores, and compete on the leaderboard!" />
-  <meta property="og:site_name" content="Boring Cycling" />
-  <meta property="og:image" content="og-image.png" />
-  <!-- <meta property="og:url" content="https://yourdomain.com" /> -->
-  
-  <!-- Twitter -->
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Boring Cycling - Endless Bicycle Runner Game" />
-  <meta name="twitter:description" content="An endless runner game where you control a bicycle and avoid obstacles. Play on desktop or mobile, track your scores, and compete on the leaderboard!" />
-  <meta name="twitter:image" content="og-image.png" />
-  
-  <!-- Canonical URL - Update with your actual domain when deployed -->
-  <!-- <link rel="canonical" href="https://yourdomain.com" /> -->
-  
-  <link rel="icon" href="favicon.ico" sizes="any" />
-  <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="apple-touch-icon" href="icon.png" />
-  
-  <link rel="stylesheet" href="style.css" />
-</head>
+    <!-- Primary Meta Tags -->
+    <title>Boring Cycling - Endless Bicycle Runner Game</title>
+    <meta name="title" content="Boring Cycling - Endless Bicycle Runner Game" />
+    <meta
+      name="description"
+      content="An endless runner game where you control a bicycle and avoid obstacles. Play on desktop or mobile, track your scores, and compete on the leaderboard!"
+    />
+    <meta
+      name="keywords"
+      content="bicycle game, endless runner, bike game, HTML5 game, canvas game, mobile game, browser game, cycling game"
+    />
+    <meta name="author" content="Boring Cycling" />
+    <meta name="robots" content="index, follow" />
+    <meta name="language" content="English" />
+    <meta name="theme-color" content="#083e60" />
 
-<body>
-  <main class="app">
-    <header class="hud">
-      <h1>Boring Cycling</h1>
-    </header>
-    <section class="layout">
-      <div class="stage-shell">
-        <section class="stage">
-          <canvas id="gameCanvas" width="360" height="560" aria-label="Bicycle endless runner"></canvas>
-          <div class="controls" aria-label="Touch controls">
-            <div class="controls__row">
-              <button class="control-btn" type="button" aria-label="Move left" data-control="left">Left</button>
-              <button class="control-btn" type="button" aria-label="Move up" data-control="up">Up</button>
-              <button class="control-btn" type="button" aria-label="Move down" data-control="down">Down</button>
-              <button class="control-btn" type="button" aria-label="Move right" data-control="right">Right</button>
-            </div>
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Boring Cycling - Endless Bicycle Runner Game" />
+    <meta
+      property="og:description"
+      content="An endless runner game where you control a bicycle and avoid obstacles. Play on desktop or mobile, track your scores, and compete on the leaderboard!"
+    />
+    <meta property="og:site_name" content="Boring Cycling" />
+    <meta property="og:image" content="og-image.png" />
+    <!-- <meta property="og:url" content="https://yourdomain.com" /> -->
 
-          </div>
-        </section>
-        <div id="scoreOverlay" class="score-overlay" aria-live="polite" hidden>
-          <form id="scoreForm" class="score-form score-overlay__panel">
-            <div class="score-form__header">
-              <h2>Save Your Run</h2>
-              <button type="button" id="closeScoreOverlay" class="score-overlay__close" aria-label="Play anonymously">×</button>
-            </div>
-            <p class="score-overlay__hint">Add a rider name to appear on the leaderboard. Close to keep playing anonymously.</p>
-            <div class="score-form__row">
-              <span>Last score:</span>
-              <strong id="lastScore">0</strong>
-            </div>
-            <label class="score-form__label">
-              <span>Name</span>
-              <input type="text" id="playerName" name="playerName" placeholder="Bill On Bike" maxlength="64" autocomplete="name">
-            </label>
-            <button type="submit" id="saveScoreButton">Save score</button>
-            <p id="scoreStatus" class="score-form__status" role="status"></p>
-          </form>
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Boring Cycling - Endless Bicycle Runner Game" />
+    <meta
+      name="twitter:description"
+      content="An endless runner game where you control a bicycle and avoid obstacles. Play on desktop or mobile, track your scores, and compete on the leaderboard!"
+    />
+    <meta name="twitter:image" content="og-image.png" />
+
+    <!-- Canonical URL - Update with your actual domain when deployed -->
+    <!-- <link rel="canonical" href="https://yourdomain.com" /> -->
+
+    <link rel="icon" href="favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="icon.png" />
+    <link rel="apple-touch-icon" href="icon.png" />
+
+    <link rel="stylesheet" href="style.css" />
+  </head>
+
+  <body>
+    <main class="app">
+      <canvas id="landscape" aria-hidden="true"></canvas>
+      <canvas id="gameCanvas" width="360" height="560" aria-label="Bicycle endless runner"></canvas>
+      <header class="hud">
+        <h1>Boring Cycling</h1>
+        <nav>
+          <button data-panel="leaderboard" aria-label="Top riders">
+            <svg viewBox="0 0 24 24">
+              <path d="M6 3h12v5a6 6 0 0 1-12 0zM6 5H2q0 6 5 6m11-6h4q0 6-5 6m-5 3v6m-5 1h10" />
+            </svg>
+            <span>Top riders</span>
+          </button>
+          <button data-panel="stats" aria-label="Ride stats">
+            <svg viewBox="0 0 24 24"><path d="M4 20v-6m8 6V4m8 16V9" stroke-width="3" /></svg>
+            <span>Ride stats</span>
+          </button>
+          <button id="pauseButton" aria-label="Pause ride" title="Pause ride (P)" hidden>Ⅱ</button>
+        </nav>
+      </header>
+      <section class="speedometer" aria-label="Current speed">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="55" pathLength="120" stroke-dasharray="90 30" />
+          <circle id="meter" cx="60" cy="60" r="55" pathLength="120" stroke-dasharray="19 120" />
+          <circle cx="60" cy="60" r="48" pathLength="120" stroke-dasharray="0.5 2.5" />
+        </svg>
+        <strong id="speedValue">25</strong>km/h
+      </section>
+      <div class="readouts">
+        Score <b id="avoidedCount">000000</b><span>Best <strong id="bestScore">000000</strong></span>
+      </div>
+      <div class="prompt">
+        <div id="rideResult" role="status" hidden></div>
+        <button id="rideButton">Start ride</button>
+        <p class="steering-hint">
+          <kbd>Space</kbd> to ride <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> to steer <kbd>P</kbd> to
+          pause
+        </p>
+      </div>
+      <div class="controls" aria-label="Touch controls">
+        <div class="controls__row">
+          <button class="control-btn" type="button" aria-label="Move left" data-control="left">←</button>
+          <button class="control-btn" type="button" aria-label="Move up" data-control="up">↑</button>
+          <button class="control-btn" type="button" aria-label="Move down" data-control="down">↓</button>
+          <button class="control-btn" type="button" aria-label="Move right" data-control="right">→</button>
         </div>
       </div>
-      <div class="sidebar">
-        <section class="stats panel">
-          <div class="panel__header">
-            <h2>Ride Stats</h2>
-            <button type="button" id="openScoreOverlay" class="panel__refresh" aria-label="Set your name">✎</button>
-          </div>
-          <div class="stats__row">
-            <span>Total rides</span>
-            <strong id="overallRides">0</strong>
-          </div>
-          <div class="stats__row">
-            <span id="playerRidesLabel">Your rides</span>
-            <strong id="playerRides">0</strong>
-          </div>
-          <p id="playerRidesHint" class="stats__hint">Set a name to track your rides.</p>
-        </section>
-        <section class="leaderboard panel">
-          <div class="panel__header">
-            <h2>Top Riders</h2>
-            <button id="refreshLeaderboard" class="panel__refresh" type="button" aria-label="Refresh leaderboard">↻</button>
-          </div>
-          <ol id="leaderboardList" class="leaderboard__list" aria-live="polite"></ol>
-          <p id="leaderboardEmpty" class="leaderboard__empty">Loading leaderboard...</p>
-        </section>
-      </div>
-    </section>
-  </main>
-  <footer class="site-footer">
-    <small>&copy; <span id="footerYear"></span> Boring Cycling · <a href="https://github.com/donpui/boring-cycling" target="_blank" rel="noopener noreferrer">GitHub</a></small>
-  </footer>
-  <script type="module" src="main.js"></script>
-</body>
-
+    </main>
+    <dialog id="scoreOverlay" aria-labelledby="scoreTitle">
+      <form id="scoreForm" class="score-form score-overlay__panel">
+        <div class="score-form__header">
+          <h2 id="scoreTitle">Rider profile</h2>
+          <button
+            type="button"
+            id="closeScoreOverlay"
+            class="score-overlay__close"
+            aria-label="Play anonymously"
+          >
+            ×
+          </button>
+        </div>
+        <p class="score-overlay__hint">
+          Add a rider name to appear on the leaderboard. Close to keep playing anonymously.
+        </p>
+        <div class="score-form__row">
+          <span>Last score:</span>
+          <strong id="lastScore">0</strong>
+        </div>
+        <label class="score-form__label">
+          <span>Name</span>
+          <input
+            type="text"
+            id="playerName"
+            name="playerName"
+            placeholder="Bill On Bike"
+            maxlength="30"
+            autocomplete="name"
+          />
+        </label>
+        <button type="submit" id="saveScoreButton">Save name</button>
+        <p id="scoreStatus" class="score-form__status" role="status"></p>
+      </form>
+    </dialog>
+    <dialog id="details">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <section class="leaderboard panel">
+        <div class="panel__header">
+          <h2>Top Riders</h2>
+          <button
+            id="refreshLeaderboard"
+            class="panel__refresh"
+            type="button"
+            aria-label="Refresh leaderboard"
+          >
+            ↻
+          </button>
+        </div>
+        <ol id="leaderboardList" class="leaderboard__list" aria-live="polite"></ol>
+        <p id="leaderboardEmpty" class="leaderboard__empty">Loading leaderboard...</p>
+      </section>
+      <section class="stats panel">
+        <div class="panel__header">
+          <h2>Ride Stats</h2>
+          <button type="button" id="openScoreOverlay" class="panel__refresh" aria-label="Set your name">
+            ✎
+          </button>
+        </div>
+        <div class="stats__row">
+          <span>Total rides</span>
+          <strong id="overallRides">0</strong>
+        </div>
+        <div class="stats__row">
+          <span id="playerRidesLabel">Your rides</span>
+          <strong id="playerRides">0</strong>
+        </div>
+        <p id="playerRidesHint" class="stats__hint">Set a name to track your rides.</p>
+      </section>
+      <footer class="site-footer">
+        <small
+          >&copy; <span id="footerYear"></span> Boring Cycling ·
+          <a href="https://github.com/donpui/boring-cycling" target="_blank" rel="noopener noreferrer"
+            >GitHub</a
+          ></small
+        >
+      </footer>
+    </dialog>
+    <script type="module" src="main.js"></script>
+  </body>
 </html>

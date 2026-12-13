@@ -1,76 +1,28 @@
-import { ROAD_PARAMS, PALETTE, CANVAS_HEIGHT, CANVAS_WIDTH } from '../constants.js';
-import { state } from '../state.js';
+import { CANVAS_HEIGHT, CANVAS_WIDTH, ROAD_PARAMS } from '../constants.js';
 
-export function drawRoad(ctx) {
-    const { bottomWidth, topWidth, horizon, shoulder } = ROAD_PARAMS;
-    const center = CANVAS_WIDTH / 2;
-    const depth = CANVAS_HEIGHT - horizon;
-    const widthAt = (progress) => topWidth + (bottomWidth - topWidth) * progress;
-    const halfWidthAt = (progress) => widthAt(progress) / 2;
+export const horizon = 236;
+const depth = CANVAS_HEIGHT - horizon;
+export const projection = depth / (CANVAS_HEIGHT - ROAD_PARAMS.horizon);
 
-    // Road background
-    ctx.fillStyle = PALETTE.grayLight;
-    ctx.fillRect(0, horizon, CANVAS_WIDTH, CANVAS_HEIGHT - horizon);
+// Distances in metres from the camera. Reserve the first few metres of
+// visibility for a smooth fade in, before anything can touch the rider.
+export const far = 45;
+const near = 9;
+export const scaleAt = distance => near / Math.max(distance, 1);
+export const progressAt = distance => (scaleAt(distance) - near / far) / (1 - near / far);
+export const groundAt = distance => ROAD_PARAMS.horizon + progressAt(distance) * (CANVAS_HEIGHT - ROAD_PARAMS.horizon);
+export const visibility = distance => Math.max(0, Math.min(1, (far - distance) / 4));
 
-    // Road surface
-    ctx.fillStyle = '#ffffff'; // White road for high contrast
-    ctx.beginPath();
-    ctx.moveTo(center - bottomWidth / 2, CANVAS_HEIGHT);
-    ctx.lineTo(center - topWidth / 2, horizon);
-    ctx.lineTo(center + topWidth / 2, horizon);
-    ctx.lineTo(center + bottomWidth / 2, CANVAS_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
-
-    // Road borders
-    ctx.strokeStyle = PALETTE.foreground;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(center - bottomWidth / 2, CANVAS_HEIGHT);
-    ctx.lineTo(center - topWidth / 2, horizon);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(center + bottomWidth / 2, CANVAS_HEIGHT);
-    ctx.lineTo(center + topWidth / 2, horizon);
-    ctx.stroke();
-
-    // Grid lines for retro feel
-    ctx.strokeStyle = PALETTE.grayLight;
-    ctx.lineWidth = 2;
-    for (let i = 1; i <= 10; i += 1) {
-        const progress = i / 10;
-        const y = horizon + depth * progress;
-        const halfWidth = halfWidthAt(progress);
-
+export function drawRoadMarkings(ctx, travelled) {
+    const spacing = 6;
+    for (let d = far - travelled % spacing; d > near - 2; d -= spacing) {
+        const end = d + 2;
+        ctx.fillStyle = '#fff9dfaa';
         ctx.beginPath();
-        ctx.moveTo(center - halfWidth, y);
-        ctx.lineTo(center + halfWidth, y);
-        ctx.stroke();
-    }
-
-    // Center dashes
-    ctx.fillStyle = PALETTE.foreground;
-    const dashCount = 14;
-    const dashLength = 0.09;
-    for (let i = 0; i < dashCount; i += 1) {
-        const startProg = i * dashLength * 1.3 - (state.roadDashOffset / 1200);
-        if (startProg > 1) break;
-        const endProg = startProg + dashLength;
-        if (endProg < 0) continue;
-        const clampedStart = Math.max(0, startProg);
-        const clampedEnd = Math.min(1, endProg);
-        const y1 = horizon + depth * clampedStart;
-        const y2 = horizon + depth * clampedEnd;
-        const halfWidth1 = halfWidthAt(clampedStart) * 0.02;
-        const halfWidth2 = halfWidthAt(clampedEnd) * 0.02;
-
-        ctx.beginPath();
-        ctx.moveTo(center - halfWidth1, y1);
-        ctx.lineTo(center + halfWidth1, y1);
-        ctx.lineTo(center + halfWidth2, y2);
-        ctx.lineTo(center - halfWidth2, y2);
-        ctx.closePath();
+        for (const [distance, side] of [[d,-1],[d,1],[end,1],[end,-1]]) {
+            const z = progressAt(distance);
+            ctx.lineTo(CANVAS_WIDTH / 2 + side * scaleAt(distance) * 5, horizon + z * depth);
+        }
         ctx.fill();
     }
 }

@@ -4,6 +4,7 @@ export class Scoreboard {
     constructor() {
         this.lastScoreId = null;
         this.lastScoreValue = 0;
+        this.rideNumber = 0;
         this.storageKey = 'boring-cycling-name';
         this.anonymousKey = 'boring-cycling-anon';
         this.storedName = this.loadStoredName();
@@ -42,6 +43,7 @@ export class Scoreboard {
         const openOverlayBtn = document.getElementById('openScoreOverlay');
         if (openOverlayBtn) {
             openOverlayBtn.addEventListener('click', () => {
+                document.getElementById('details').close();
                 this.toggleForm(true);
                 this.setAnonymousPreference(false);
                 this.setStatus('Add your rider name to appear on the leaderboard.', 'info');
@@ -58,6 +60,7 @@ export class Scoreboard {
     }
 
     handleGameStart() {
+        this.rideNumber++;
         this.lastScoreId = null;
         this.lastScoreValue = 0;
         if (this.lastScoreEl) {
@@ -73,6 +76,8 @@ export class Scoreboard {
     }
 
     async handleGameOver(score, topSpeed) {
+        const rideNumber = this.rideNumber;
+        const riderName = this.storedName;
         this.lastScoreValue = score;
         if (this.lastScoreEl) {
             this.lastScoreEl.textContent = score.toString();
@@ -83,11 +88,12 @@ export class Scoreboard {
 
         let shouldRefresh = false;
         try {
-            const record = await createScore(score, topSpeed);
+            const record = await createScore(score, topSpeed, riderName || undefined);
+            shouldRefresh = true;
+            if (rideNumber !== this.rideNumber) return;
             this.lastScoreId = record.id;
-            if (this.storedName) {
-                await this.saveNameToScore(this.storedName);
-                this.setStatus(`Saved as ${this.storedName}.`, 'success');
+            if (riderName) {
+                this.setStatus(`Saved as ${riderName}.`, 'success');
             } else if (this.shouldPromptForName()) {
                 this.toggleForm(true);
                 this.setStatus('Score saved. Add your name to appear on the leaderboard.', 'info');
@@ -95,13 +101,13 @@ export class Scoreboard {
                 this.toggleForm(false);
                 this.setStatus('Score saved anonymously.', 'info');
             }
-            shouldRefresh = true;
         } catch (error) {
+            if (rideNumber !== this.rideNumber) return;
             console.error(error);
             this.setStatus('Could not save the score. Please check your connection.', 'error');
             this.toggleForm(false);
         } finally {
-            this.setBusy(false);
+            if (rideNumber === this.rideNumber) this.setBusy(false);
             if (shouldRefresh) {
                 await this.refreshLeaderboard();
             }
@@ -191,7 +197,7 @@ export class Scoreboard {
                     <span class="leaderboard__name">${escapeHtml(entry.name)}</span>
                     <span class="leaderboard__speed">${formatSpeed(entry.top_speed)}</span>
                 </span>
-                <span class="leaderboard__score">${entry.score}</span>
+                <span class="leaderboard__score">${String(entry.score).padStart(6, '0')}</span>
             `;
             this.leaderboardList.appendChild(item);
         });
@@ -199,7 +205,8 @@ export class Scoreboard {
 
     toggleForm(isVisible) {
         if (!this.container) return;
-        this.container.hidden = !isVisible;
+        if (isVisible) this.container.showModal();
+        else this.container.close();
         if (isVisible && this.nameInput) {
             this.nameInput.focus();
         }

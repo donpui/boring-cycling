@@ -36,9 +36,10 @@ vercel dev
 
 ## How to Play
 
-- **Desktop**: Use arrow keys to move your bicycle
-- **Mobile**: Use the on-screen control buttons
-- Avoid obstacles and see how long you can ride!
+- **Desktop**: Press Space to ride and steer with the arrow keys. Press P to pause or resume.
+- **Mobile**: Tap to ride, steer with the four arrow buttons, and use the pause button in the playfield. Switching tabs pauses the ride until you resume.
+- Watch for dogs and cats crossing from either shoulder. Amber arrows mark potholes and trash.
+- Earn 1 point for passing a runner, trash bag, or pothole, 2 for an animal or pallet jack, and 10 for a car.
 - Save your score with an optional name to appear on the leaderboard
 
 ## Tech Stack
