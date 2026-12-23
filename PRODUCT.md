@@ -12,7 +12,7 @@ Boring Cycling gives equal priority to people opening the game for a quick anony
 
 ## Product Purpose
 
-Boring Cycling is an endless bicycle runner. Players steer around pedestrians, pallet jacks, and cars as the road gets busier. A crash ends the ride. For a casual player, success is getting straight back on the bike. For a competitive player, it is seeing how a run ranks and getting another chance to beat it.
+Boring Cycling is an endless bicycle runner. Players steer around pedestrians, animals, road debris, oncoming cyclists, and cars as the road gets busier. A crash ends the ride. For a casual player, success is getting straight back on the bike. For a competitive player, it is seeing how a run ranks and getting another chance to beat it.
 
 ## Operating Context
 

@@ -23,7 +23,7 @@ const skin = ['#ffc888', '#b97b52', '#895639', '#58372b', '#a16b47'];
 const sock = ['#fff8df', '#f4f3fa', '#bbc2d2', '#747d90'];
 const rubber = ['#55545a', '#19171a', '#080808'];
 
-function leg(ctx, side, angle) {
+function leg(ctx, side, angle, front) {
     const hip = 120 + side * 38;
     const ankle = 120 + side * 43;
     const forward = 45 + 60 * Math.sin(angle);
@@ -40,6 +40,14 @@ function leg(ctx, side, angle) {
     segment(ctx, ankle, ankleY - 44, ankle, ankleY + 9, 17, 14, sock);
     segment(ctx, ankle, ankleY + 17, ankle + side * 3, pedalY, 17, 19, rubber);
     segment(ctx, ankle, ankleY + 7, ankle + side * 3, pedalY - 9, 15, 18, sock);
+    if (front) {
+        // Toe box and straps of a cycling shoe.
+        ctx.fillStyle = '#3b3e46';
+        for (const drop of [12, 20]) ctx.fillRect(ankle - 14, ankleY + drop, 28, 3);
+        ctx.fillStyle = '#888991';
+        ctx.fillRect(ankle - 16, ankleY - 46, 32, 3);
+        return;
+    }
     // Heel cup, reflective strip and the ribbed sock cuff.
     ctx.save();
     ctx.translate(ankle, ankleY);
@@ -58,7 +66,8 @@ function leg(ctx, side, angle) {
     ctx.restore();
 }
 
-export function drawPedaling(ctx, image, width, angle, pose) {
+// The oncoming rider uses the same rig: front marks artwork seen face on.
+export function drawPedaling(ctx, image, width, angle, pose, front = false) {
     ctx.save();
     ctx.translate(-width / 2, -width * 595 / 240);
     ctx.scale(width / 240, width / 240);
@@ -73,8 +82,8 @@ export function drawPedaling(ctx, image, width, angle, pose) {
         ctx.translate(0, -90 * pose.fall ** 2);
         angle += pose.direction * pose.fall;
     }
-    leg(ctx, -1, angle);
-    leg(ctx, 1, angle + Math.PI);
+    leg(ctx, -1, angle, front);
+    leg(ctx, 1, angle + Math.PI, front);
     ctx.clip(new Path2D('M0 0H240V300H190V235Q120 278 50 235V300H0Z'));
     artwork();
     ctx.restore();

@@ -3,29 +3,47 @@ import { keys, initInput, clearInput } from './input.js';
 import { ROAD_PARAMS, CANVAS_HEIGHT, CANVAS_WIDTH } from './constants.js';
 import { drawRoadMarkings, projection } from './entities/road.js';
 import { drawBicycle, getBikeCollisionRect, bikeRectLowerHalf } from './entities/bicycle.js';
-import { drawHazards, drawWarnings, spawnHazard, updateHazards } from './entities/hazards.js';
-import { updatePedestrians, drawPedestrians } from './entities/pedestrian.js';
+import { drawTraffic, potholes, spawnHazard, updateHazards } from './entities/hazards.js';
+import { updatePedestrians } from './entities/pedestrian.js';
 import { updateBossCar, drawBossCar } from './entities/boss.js';
-import { updatePalletJacks, drawPalletJacks } from './entities/palletJack.js';
 import { beginCrash } from './entities/effects.js';
 import { Landscape } from './entities/landscape.js';
+import { Scenery } from './entities/scenery.js';
 import { spritesReady } from './entities/sprites.js';
 import { checkCollision } from './utils.js';
 
 const bestKey = 'boring-cycling-best';
+// How far up the road the rider can go, in game units above the lowest position.
+const riderReach = 150;
+const cruiseKmh = 16; // Speed of the scenery behind the start screen.
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Game {
     constructor(canvas, callbacks = {}) {
         this.canvas = canvas;
         this.maxBikeY = CANVAS_HEIGHT - state.bicycle.height - 10;
         this.ctx = canvas.getContext('2d');
-        this.landscape = new Landscape(document.getElementById('landscape'));
+        const landscape = document.getElementById('landscape');
+        try {
+            this.scenery = new Scenery(landscape);
+        } catch (error) {
+            // Without WebGL 2, scroll the asphalt under the still photograph.
+            console.warn('Live scenery is off:', error.message);
+            const plain = landscape.cloneNode();
+            plain.className = '';
+            landscape.replaceWith(plain);
+            this.landscape = new Landscape(plain);
+        }
+        // The scenery keeps its own odometer so a new ride carries on down the road.
+        this.travelled = 0;
+        this.clock = 0;
         const controls = document.querySelector('.controls');
         new ResizeObserver(() => {
             const ratio = Math.min(2, window.devicePixelRatio);
-            this.landscape.resize();
             canvas.width = Math.round(canvas.clientWidth * ratio);
             canvas.height = Math.round(canvas.clientHeight * ratio);
+            this.landscape?.resize();
+            this.scenery?.resize(canvas.clientWidth / 540, canvas.clientHeight / CANVAS_HEIGHT);
             this.ctx.setTransform(canvas.width / 540, 0, 0, canvas.height / CANVAS_HEIGHT, canvas.width / 6, 0);
             // Keep the rear tire above the touch controls, including safe-area insets.
             const inset = controls.offsetHeight ? canvas.clientHeight - controls.offsetTop : 0;
@@ -73,7 +91,11 @@ export class Game {
         });
 
         this.loop = this.loop.bind(this);
-        spritesReady.then(() => this.draw()).catch(() => {
+        Promise.all([spritesReady, this.scenery?.ready]).then(() => {
+            this.draw();
+            this.lastTime = performance.now();
+            if (this.isMoving()) this.scheduleFrame();
+        }).catch(() => {
             this.result.hidden = false;
             this.result.textContent = 'Could not load the ride. Reload to try again.';
         });
@@ -120,8 +142,8 @@ export class Game {
         this.pauseButton.hidden = true;
         this.updateCounters();
         const hazard = {
-            pedestrian: 'Runner', palletJack: 'Pallet jack', car: 'Car',
-            cat: 'Cat crossing', dog: 'Dog crossing', pothole: 'Pothole', trash: 'Trash',
+            pedestrian: 'Runner', car: 'Car',
+            rival: 'Oncoming cyclist', cat: 'Cat crossing', dog: 'Dog crossing', pothole: 'Pothole', trash: 'Trash',
         };
         this.result.textContent = [hazard[cause] || 'Crash', 'Score ' + state.avoided, state.topSpeed + ' km/h peak'].join(' · ');
         clearInput();
@@ -143,10 +165,9 @@ export class Game {
             const travelled = speed * seconds / 3.6;
             state.distance += travelled;
             state.crankAngle += remaining * delta * .004;
-            updateHazards(travelled);
+            updateHazards(seconds * remaining, travelled);
             updatePedestrians(seconds * remaining, travelled);
             updateBossCar(seconds * remaining, travelled);
-            updatePalletJacks(seconds, travelled);
         }
         if (remaining > 0) return;
 
@@ -187,8 +208,8 @@ export class Game {
         state.bicycle.x = Math.max(roadLeft - 20, Math.min(roadRight - state.bicycle.width + 20, state.bicycle.x));
 
         // Vertical clamp
-        const minY = ROAD_PARAMS.horizon;
         const maxY = this.maxBikeY;
+        const minY = maxY - riderReach;
         state.bicycle.y = Math.max(minY, Math.min(maxY, state.bicycle.y));
 
         // Sway effect
@@ -207,7 +228,6 @@ export class Game {
 
         state.spawnInterval = Math.max(700, 2200 - state.elapsed / 40); // Slower spawn rate increase
         state.spawnTimer -= delta;
-        state.palletJackTimer -= delta;
         const untilCar = state.boss.nextSpawn - state.elapsed;
         if (state.spawnTimer <= 0 && untilCar > 3500 && !state.boss.car) {
             spawnHazard();
@@ -217,7 +237,7 @@ export class Game {
         const bikeRect = getBikeCollisionRect();
         const bikeLowerRect = bikeRectLowerHalf(bikeRect);
 
-        updateHazards(travelled, bikeLowerRect, cause => this.triggerCrash(cause));
+        updateHazards(seconds, travelled, bikeLowerRect, cause => this.triggerCrash(cause));
         if (state.status !== 'playing') return;
         updatePedestrians(seconds, travelled);
 
@@ -237,13 +257,13 @@ export class Game {
         }
 
         updateBossCar(seconds, travelled, bikeLowerRect, () => this.triggerCrash('car'));
-        if (state.status !== 'playing') return;
-        updatePalletJacks(seconds, travelled, bikeLowerRect, cause => this.triggerCrash(cause));
     }
 
     draw() {
         this.ctx.clearRect(-90, 0, 540, CANVAS_HEIGHT);
-        if (state.status !== 'ready') {
+        if (this.scenery) {
+            this.scenery.draw(this.travelled, this.clock, this.sceneSpeed, potholes());
+        } else if (state.status !== 'ready') {
             this.landscape.draw(state.distance);
             drawRoadMarkings(this.ctx, state.distance);
         }
@@ -251,12 +271,9 @@ export class Game {
         this.ctx.save();
         this.ctx.translate(0, CANVAS_HEIGHT * (1 - projection));
         this.ctx.scale(1, projection);
-        drawHazards(this.ctx);
-        drawPedestrians(this.ctx);
-        drawPalletJacks(this.ctx);
+        drawTraffic(this.ctx, !this.scenery);
         drawBossCar(this.ctx);
         drawBicycle(this.ctx);
-        drawWarnings(this.ctx);
         this.ctx.restore();
         if (state.boss.car && !state.crash) {
             this.ctx.fillStyle = '#fff';
@@ -286,18 +303,33 @@ export class Game {
         this.frame = requestAnimationFrame(this.loop);
     }
 
+    isMoving() {
+        if (state.status === 'playing' || state.status === 'crashing') return true;
+        // The world stays alive on the start and result screens, but not when paused.
+        return Boolean(this.scenery) && state.status !== 'paused' && !reducedMotion.matches;
+    }
+
     loop(timestamp) {
         const delta = Math.max(0, Math.min(50, timestamp - this.lastTime));
         this.lastTime = timestamp;
 
+        const from = state.distance;
         // Short simulation steps keep fast obstacles from skipping the collision zone.
         const steps = Math.max(1, Math.ceil(delta / 12));
         for (let i = 0; i < steps && state.status === 'playing'; i++) {
             this.update(delta / steps);
         }
         if (state.status === 'crashing') this.updateCrash(delta);
+        let travelled = state.distance - from;
+        if (state.status === 'ready') {
+            travelled = delta / 1000 * cruiseKmh / 3.6;
+            state.crankAngle = (state.crankAngle + delta * .006) % (2 * Math.PI);
+        }
+        this.travelled += travelled;
+        this.clock += delta / 1000;
+        this.sceneSpeed = delta ? travelled / delta * 1000 : 0;
         this.draw();
 
-        if (state.status === 'playing' || state.status === 'crashing') this.scheduleFrame();
+        if (this.isMoving()) this.scheduleFrame();
     }
 }

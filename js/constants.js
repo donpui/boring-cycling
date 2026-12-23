@@ -35,10 +35,3 @@ export const ROAD_PARAMS = {
     shoulder: 20,
     horizon: 50,
 };
-
-export const PALLET_JACK_PARAMS = {
-    width: 90,
-    height: 60,
-    forkLength: 70,
-    spawnInterval: 30000,
-};

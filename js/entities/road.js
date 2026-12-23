@@ -11,6 +11,11 @@ const near = 9;
 export const scaleAt = distance => near / Math.max(distance, 1);
 export const progressAt = distance => (scaleAt(distance) - near / far) / (1 - near / far);
 export const groundAt = distance => ROAD_PARAMS.horizon + progressAt(distance) * (CANVAS_HEIGHT - ROAD_PARAMS.horizon);
+// The distance at which the ground sits at a given height, the inverse of groundAt.
+export const distanceAt = y => near / (near / far + (1 - near / far) * (y - ROAD_PARAMS.horizon) / (CANVAS_HEIGHT - ROAD_PARAMS.horizon));
+// A rider seen from behind shrinks a little less than the road does, so they
+// stay easy to follow when moving up the lane.
+export const riderScale = foot => .4 + .6 * Math.min(1, foot / 510);
 export const visibility = distance => Math.max(0, Math.min(1, (far - distance) / 4));
 
 export function drawRoadMarkings(ctx, travelled) {

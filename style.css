@@ -50,6 +50,14 @@ canvas {
   width: 100%;
   z-index: -2;
 }
+/* The photograph stands in until the live scenery has loaded. */
+.scenery {
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.scenery.is-live {
+  opacity: 1;
+}
 .hud,
 nav,
 button,

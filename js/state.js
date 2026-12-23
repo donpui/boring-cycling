@@ -28,8 +28,6 @@ export const state = {
         nextSpawn: BOSS_INTERVAL,
         car: null,
     },
-    palletJacks: [],
-    palletJackTimer: 0,
 };
 
 export function resetState() {
@@ -54,6 +52,4 @@ export function resetState() {
         nextSpawn: BOSS_INTERVAL,
         car: null,
     };
-    state.palletJacks = [];
-    state.palletJackTimer = 18000 + Math.random() * 8000;
 }

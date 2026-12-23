@@ -1,5 +1,7 @@
 import { crashPose } from './effects.js';
 import { state } from '../state.js';
+import { distanceAt, riderScale } from './road.js';
+import { cornering } from './track.js';
 import { drawSprite } from './sprites.js';
 
 export function drawBicycle(ctx) {
@@ -7,7 +9,7 @@ export function drawBicycle(ctx) {
     const ready = state.status === 'ready';
     const cadence = Math.sin(state.crankAngle) * .018;
     const foot = bike.y + bike.height;
-    const scale = Math.min(1, foot / 510);
+    const scale = riderScale(foot);
     const pose = state.crash && !state.crash.reduced ? crashPose(state.crash) : null;
     const center = bike.x + bike.width / 2;
     const { a, d } = ctx.getTransform();
@@ -22,14 +24,17 @@ export function drawBicycle(ctx) {
             ctx.globalAlpha = Math.min(ctx.globalAlpha, 1 - .63 * fade);
         }
     }
-    drawSprite(ctx, 'cyclist', center, ready ? 367 : foot,
-        ready ? 74 : 62 * scale, { pose, lean: bike.sway + cadence, crank: ready ? undefined : state.crankAngle });
+    const ground = ready ? 367 : foot;
+    drawSprite(ctx, 'cyclist', center, ground, ready ? 74 : 62 * scale, {
+        pose, crank: state.crankAngle, distance: distanceAt(ground),
+        lean: bike.sway + cadence + cornering(state.speedKmh),
+    });
     ctx.restore();
 }
 
 export function getBikeCollisionRect() {
     const bike = state.bicycle;
-    const paddingX = (bike.width - 50 * Math.min(1, (bike.y + bike.height) / 510)) / 2;
+    const paddingX = (bike.width - 50 * riderScale(bike.y + bike.height)) / 2;
     const headOffset = bike.height * 0.25;
     return {
         x: bike.x + paddingX,

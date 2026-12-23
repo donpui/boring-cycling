@@ -1,5 +1,5 @@
 import { far, groundAt, scaleAt } from './road.js';
-import { drawSprite } from './sprites.js';
+import { drawSprite, randomLook } from './sprites.js';
 import { PEDESTRIAN_DIMENSIONS, MIN_PED_X_GAP, MIN_PED_Y_GAP, ROAD_PARAMS, CANVAS_WIDTH } from '../constants.js';
 import { state } from '../state.js';
 
@@ -29,7 +29,8 @@ export function spawnPedestrian() {
             distance: far,
             speed: 1.5 + Math.random() * 1.3,
             counted: false,
-            strideOffset: Math.random() * Math.PI * 2,
+            gait: Math.random(),
+            look: randomLook('runner'),
         };
 
         state.pedestrians.push(ped);
@@ -57,6 +58,8 @@ export function updatePedestrians(seconds, travelled) {
 
     for (const pedestrian of state.pedestrians) {
         pedestrian.distance -= travelled + pedestrian.speed * seconds;
+        // About 160 steps a minute, a little quicker for the faster runners.
+        pedestrian.gait = (pedestrian.gait + seconds * (.95 + .18 * pedestrian.speed)) % 1;
         pedestrian.footY = groundAt(pedestrian.distance);
         const scale = scaleAt(pedestrian.distance);
         pedestrian.centerX = CANVAS_WIDTH / 2 + (pedestrian.laneX - CANVAS_WIDTH / 2) * scale;
@@ -75,9 +78,6 @@ export function updatePedestrians(seconds, travelled) {
     state.pedestrians = state.pedestrians.filter((ped) => ped.distance > 3);
 }
 
-export function drawPedestrians(ctx) {
-    for (const ped of state.pedestrians) {
-        const lean = Math.sin(state.elapsed * .01 + ped.strideOffset) * .035;
-        drawSprite(ctx, 'runner', ped.centerX, ped.footY, ped.width, { lean, distance: ped.distance });
-    }
+export function drawPedestrian(ctx, { centerX, footY, width, gait, look, distance }) {
+    drawSprite(ctx, 'runner', centerX, footY, width, { gait, look, distance });
 }
