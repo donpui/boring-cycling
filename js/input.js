@@ -14,13 +14,25 @@ const KEY_MAP = {
     Space: 'space',
 };
 
-export function initInput(onStart = () => {}) {
+export function clearInput() {
+    for (const key of Object.keys(keys)) keys[key] = false;
+    document.querySelectorAll('.control-btn.is-pressed').forEach(button => button.classList.remove('is-pressed'));
+}
+
+export function initInput(onStart, onPause) {
     const handleKeyDown = (event) => {
+        if (event.target.closest?.('input, textarea, [contenteditable], form') ||
+            (event.code === 'Space' && event.target.closest?.('button:not([data-control])'))) return;
+        if (document.querySelector('dialog[open]')) return;
+        if (event.code === 'KeyP' || event.code === 'Escape') {
+            if (!event.repeat) onPause();
+            return;
+        }
         const key = KEY_MAP[event.code];
         if (!key) return;
         event.preventDefault();
 
-        onStart();
+        if (!event.repeat) onStart();
         keys[key] = true;
     };
 
@@ -33,9 +45,7 @@ export function initInput(onStart = () => {}) {
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', () => {
-        Object.keys(keys).forEach((key) => { keys[key] = false; });
-    });
+    window.addEventListener('blur', clearInput);
 
     setupButtonControls(onStart);
 }

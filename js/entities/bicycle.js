@@ -1,163 +1,40 @@
-import { BICYCLE_BASE_TILT, PALETTE } from '../constants.js';
+import { crashPose } from './effects.js';
 import { state } from '../state.js';
+import { distanceAt, riderScale } from './road.js';
+import { cornering } from './track.js';
+import { drawSprite } from './sprites.js';
 
 export function drawBicycle(ctx) {
     const bike = state.bicycle;
+    const ready = state.status === 'ready';
+    const cadence = Math.sin(state.crankAngle) * .018;
+    const foot = bike.y + bike.height;
+    const scale = riderScale(foot);
+    const pose = state.crash && !state.crash.reduced ? crashPose(state.crash) : null;
+    const center = bike.x + bike.width / 2;
+    const { a, d } = ctx.getTransform();
+    const head = foot - 154 * scale * a / d;
     ctx.save();
-    ctx.translate(bike.x + bike.width / 2, bike.y + bike.height / 2);
-    ctx.rotate(((BICYCLE_BASE_TILT + bike.sway) * Math.PI) / 180);
-    ctx.translate(-bike.width / 2, -bike.height / 2);
-
-    const wheelRadius = 30;
-    const frontWheelX = bike.width - 10; // Moved closer to edge
-    const rearWheelX = 10; // Moved closer to edge
-    const wheelY = bike.height - 10;
-    const seat = { x: bike.width * 0.42, y: bike.height * 0.34 };
-    const handle = { x: frontWheelX + 8, y: bike.height * 0.2 };
-    const crankCenter = { x: bike.width * 0.5, y: bike.height * 0.62 };
-    const crankRadius = 16;
-    const crankAngle = state.wheelRotation * 0.4;
-
-    // Wheels (Pixelated circles)
-    drawPixelWheel(ctx, rearWheelX, wheelY, wheelRadius);
-    drawPixelWheel(ctx, frontWheelX, wheelY, wheelRadius);
-
-    // Frame
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = PALETTE.foreground;
-    ctx.beginPath();
-    ctx.moveTo(rearWheelX, wheelY);
-    ctx.lineTo(seat.x, seat.y);
-    ctx.lineTo(bike.width * 0.5, bike.height * 0.48);
-    ctx.lineTo(frontWheelX, wheelY - 6);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(seat.x, seat.y);
-    ctx.lineTo(handle.x - 20, handle.y - 4);
-    ctx.lineTo(frontWheelX, wheelY - 6);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(seat.x, seat.y);
-    ctx.lineTo(crankCenter.x, crankCenter.y);
-    ctx.stroke();
-
-    // Handlebar
-    ctx.strokeStyle = PALETTE.foreground;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(handle.x - 12, handle.y - 12);
-    ctx.lineTo(handle.x - 4, handle.y - 30);
-    ctx.lineTo(handle.x + 10, handle.y - 26);
-    ctx.stroke();
-
-    // Pedals
-    const pedals = [0, Math.PI].map((offset) => ({
-        x: crankCenter.x + crankRadius * Math.cos(crankAngle + offset),
-        y: crankCenter.y + crankRadius * Math.sin(crankAngle + offset),
-    }));
-
-    ctx.strokeStyle = PALETTE.foreground;
-    ctx.lineWidth = 4;
-    for (const pedal of pedals) {
-        ctx.beginPath();
-        ctx.moveTo(crankCenter.x, crankCenter.y);
-        ctx.lineTo(pedal.x, pedal.y);
-        ctx.stroke();
-
-        ctx.fillStyle = PALETTE.foreground;
-        ctx.fillRect(pedal.x - 6, pedal.y - 2, 12, 4);
+    if (!state.crash) {
+        for (const hazard of state.hazards) {
+            if (hazard.passed || !hazard.width) continue;
+            const overlapX = (hazard.width + 42 * scale) / 2 - Math.abs(hazard.x - center);
+            const overlapY = Math.min(hazard.y - head, foot - hazard.y + hazard.width * .4);
+            const fade = Math.max(0, Math.min(1, overlapX / 18, overlapY / 35));
+            ctx.globalAlpha = Math.min(ctx.globalAlpha, 1 - .63 * fade);
+        }
     }
-
-    // Rider (Simplified blocky shapes)
-    drawPixelRider(ctx, { seat, handle, pedals });
-
+    const ground = ready ? 367 : foot;
+    drawSprite(ctx, 'cyclist', center, ground, ready ? 74 : 62 * scale, {
+        pose, crank: state.crankAngle, distance: distanceAt(ground),
+        lean: bike.sway + cadence + cornering(state.speedKmh),
+    });
     ctx.restore();
-}
-
-function drawPixelWheel(ctx, x, y, radius) {
-    ctx.save();
-    ctx.translate(x, y);
-
-    ctx.fillStyle = PALETTE.foreground;
-
-    // Rim (Ring of pixels)
-    const steps = 24;
-    for (let i = 0; i < steps; i++) {
-        const angle = (i / steps) * Math.PI * 2;
-        const px = Math.cos(angle) * radius;
-        const py = Math.sin(angle) * radius;
-        ctx.fillRect(px - 2, py - 2, 4, 4);
-    }
-
-    // Center dot
-    ctx.fillRect(-3, -3, 6, 6);
-
-    // Spokes
-    ctx.save();
-    ctx.rotate(state.wheelRotation);
-    ctx.strokeStyle = PALETTE.foreground;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-radius + 4, 0);
-    ctx.lineTo(radius - 4, 0);
-    ctx.moveTo(0, -radius + 4);
-    ctx.lineTo(0, radius - 4);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.restore();
-}
-
-function drawPixelRider(ctx, { seat, handle, pedals }) {
-    const hip = { x: seat.x + 2, y: seat.y - 10 };
-    const shoulder = { x: seat.x + 20, y: seat.y - 30 };
-    const head = { x: shoulder.x + 10, y: shoulder.y - 20 };
-
-    ctx.fillStyle = PALETTE.foreground;
-
-    // Body
-    ctx.beginPath();
-    ctx.moveTo(hip.x, hip.y);
-    ctx.lineTo(shoulder.x, shoulder.y);
-    ctx.lineTo(shoulder.x + 10, shoulder.y + 5);
-    ctx.lineTo(hip.x + 10, hip.y + 5);
-    ctx.fill();
-
-    // Head (Square)
-    ctx.fillRect(head.x - 10, head.y - 10, 20, 20);
-
-    // Arms
-    ctx.strokeStyle = PALETTE.foreground;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(shoulder.x, shoulder.y);
-    ctx.lineTo(handle.x, handle.y);
-    ctx.stroke();
-
-    // Legs
-    drawLegSegment(ctx, hip, pedals[0], 1);
-    drawLegSegment(ctx, hip, pedals[1], -1);
-}
-
-function drawLegSegment(ctx, hip, pedal, bendDirection) {
-    const knee = {
-        x: (hip.x + pedal.x) / 2 + bendDirection * 8,
-        y: (hip.y + pedal.y) / 2 - 6,
-    };
-    ctx.strokeStyle = PALETTE.foreground;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(hip.x, hip.y);
-    ctx.lineTo(knee.x, knee.y);
-    ctx.lineTo(pedal.x, pedal.y);
-    ctx.stroke();
 }
 
 export function getBikeCollisionRect() {
     const bike = state.bicycle;
-    const paddingX = bike.width * 0.15;
+    const paddingX = (bike.width - 50 * riderScale(bike.y + bike.height)) / 2;
     const headOffset = bike.height * 0.25;
     return {
         x: bike.x + paddingX,
